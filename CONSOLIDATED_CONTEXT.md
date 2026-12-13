@@ -2,7 +2,7 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-11-01 |
+| Last updated | 2026-12-13 |
 | Repo HEAD | `fix/013-bc-noise` branch tip: v7 result record on code commit `2b8eec4` |
 | Status | **BLOCKED** — v7 text/confidence residual FAILED the unchanged gate (`rd_a=2.4367%`); no quality claim |
 | Scope | Primary: real Rasa Tamil v6/v7. Appendix A: pre-v6 synthetic-cache lineage. Appendix B: plans 001–012 |
@@ -25,6 +25,7 @@
 - Rejected levers: LR floor, duration-loss weight 0.5, WIKI-only data, 20 h + residual projections, token corruption/soft top-k, and now text/confidence conditioning through draft frame features.
 - Remaining paths: candidate reranking over top-k CB0 (oracle top-10 `rd_a = 5.40%`), a dedicated text encoder, a fundamentally stronger draft/residual, or an explicit gate re-scope with user sign-off.
 - v7 result: `rd_a = 2.4367%` (**FAIL**), W&B `16aklys4`; no 60-utterance evaluation. See Appendix C.
+- Deep diagnosis and research plan: `runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md` — draft–verifier interface bottleneck, acoustic-identity analysis, full experiment ledger, and the next experiments.
 
 ---
 
@@ -385,7 +386,7 @@ At the base checkpoint the corresponding values are `p_required = 32.63%` and
 | 40% | 6.22% |
 
 **What would `c` alone need?** At v7's `p=8.1395%` and `w=1.4620%`, even
-`c=30%` gives only `3.79%`; `c` would need about **46%** to reach 5%. Improving
+`c=30%` gives only `3.79%`; `c` would need about **45%** to reach 5%. Improving
 `c` is not the cheap path.
 
 **Context:**
@@ -485,10 +486,10 @@ WIKI-only was a clean style isolation test: 6.001 h, all Female, but it failed t
 
 ## 9. Local repo state
 
-- Branch `fix/013-bc-noise`; v7 result record on code commit `2b8eec4`.
-- Worktree clean after the docs/notebook result commit.
-- Local test suite: **179 passed, 3 warnings**.
-- Notebook: **22 cells, 11 code cells**, all compile.
+- Branch `fix/013-bc-noise`; pushed HEAD `7a2aea3`. The v7 result record is on code commit `2b8eec4`.
+- Working tree has uncommitted notebook/diagnostic/doc changes; the notebook patches its Kaggle clone at runtime, so the pushed branch does not need them.
+- Local test suite: **180 passed, 3 warnings**.
+- Notebook: **32 cells, 16 code cells**, all compile; Pyflakes reports no undefined names.
 - `CKPT_DIR` is `codeswitch_ckpt_v7_textres`; the 6 h checkpoint is never overwritten.
 - `plans/014-real-data-duration.md` now records the v7 result and exact numbers.
 - The Kaggle v7 run used the rebuilt 4,015-shard cache; the base gate reproduced the
@@ -506,6 +507,8 @@ WIKI-only was a clean style isolation test: 6.001 h, all Female, but it failed t
 ---
 
 ## 10. Next-move options
+
+**Full diagnosis and research plan:** `runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md`. It contains the experiment ledger, the three-layer diagnosis (acoustic identity, NAR temporal context, interface co-adaptation), the gate arithmetic, the publishable thesis, and the exact next experiments. The options below are the short version.
 
 ### Option A — Stronger draft/residual research path
 
@@ -841,7 +844,7 @@ These are **run-context reference points**, not committed artifacts. They are no
 | Prior-sweep stage | 134 passed |
 | v4 per-sample lengths | 137 passed |
 | v5 frame decoder | 140 passed |
-| Current local HEAD | **179 passed, 3 warnings** |
+| Current local HEAD | **180 passed, 3 warnings** |
 
 ---
 
@@ -977,15 +980,22 @@ n-gram estimate. FLEURS is not Rasa and this is not a gate result.
 
 ## Artifacts
 
-- `CodeSwitch_TextResidual_Kaggle.ipynb`: standalone Kaggle runbook. Locates or pulls
-  the preserved 6 h draft/cache, reproduces the base gate and decomposition, trains a
-  residual-only text/confidence model into `codeswitch_ckpt_v7_textres`, runs the
-  unchanged gate, reports exact truth, and only runs the 60-utterance evaluation if
-  the gate passes.
+- `CodeSwitch_TextResidual_Kaggle.ipynb`: fresh-session Kaggle bootstrap. Clones the
+  pinned branch, installs only missing data-path packages, inventories and pulls the
+  W&B model/evaluation/dataset artifacts, locates or rebuilds the 6 h Rasa cache,
+  reproduces the base gate and decomposition when the v6 residual is available, runs
+  the decisive E1 CB0 n-gram ablation (text-only vs previous-CB0-only vs combined),
+  trains the residual-only text/confidence model into `codeswitch_ckpt_v7_textres`
+  only when asked, runs the unchanged gate, reports exact truth, and only runs the
+  60-utterance evaluation if the gate passes. It does not lower or reinterpret the
+  gate.
 - `diagnose_gate_ceiling.py`: p/c/w decomposition, per-codebook table, top-k coverage,
-  confidence deciles, n-gram baselines, and required-p / required-w projections.
-- Local suite: **179 passed, 3 warnings** (added text/confidence, chunking, and trainer
-  plumbing tests).
+  confidence deciles, n-gram baselines, the E1 `cb0_text`/`cb0_only`/`cb0_text_cb0`
+  ablation, and required-p / required-w projections. The E1 patch is currently in the
+  working tree; the notebook applies the same patch to its Kaggle clone if the pushed
+  branch predates it.
+- Local suite: **180 passed, 3 warnings** (added text/confidence, chunking, trainer
+  plumbing, and a causal `cb0_prev`/E1-ablation test).
 
 ## Truth after v7
 

@@ -244,6 +244,50 @@ def test_gate_decomposition_uses_conditional_c_and_w(monkeypatch):
     assert gate["gate_style_identity_error"] < 1e-9
 
 
+def test_cb0_prev_context_is_causal_and_ablation_keys_present():
+    """The E1 ablation must not condition on the current CB0 (self-leak)."""
+    from types import SimpleNamespace
+
+    import diagnose_gate_ceiling as D
+
+    codes = np.array([[10, 20, 30, 40, 50]], dtype=np.int64)
+    data = {
+        "codes": codes,
+        "char": np.zeros(5, dtype=np.int64),
+        "prev_char": np.zeros(5, dtype=np.int64),
+        "next_char": np.zeros(5, dtype=np.int64),
+        "pos_bin": np.zeros(5, dtype=np.int64),
+    }
+    prev, pad = D._contexts(data, "cb0_prev")
+    assert pad.tolist() == [0, 0, 0, 0, 0]
+    # Frame 0 pads with its own value; every later frame uses the true previous
+    # CB0, never the current target.
+    assert prev.tolist() == [10, 10, 20, 30, 40]
+
+    class _Shard:
+        has_durations = True
+
+        def __init__(self, text, codes):
+            self.norm_text = text
+            self.char_durations = np.ones(len(text), dtype=np.int64)
+            self.frames = len(text)
+            self.codes = codes
+
+    shards = []
+    for _ in range(20):
+        text = "ababab" * 4
+        t = len(text)
+        frame_codes = np.stack(
+            [(np.arange(t) % 2) * 10 + cb for cb in range(9)]
+        ).astype(np.int64)
+        shards.append(_Shard(text, frame_codes))
+
+    report = D.ngram_ceilings(shards, seed=42)
+    for key in ("cb0_text", "cb0_only", "cb0_text_cb0", "cb0_ar"):
+        assert key in report
+    assert report["cb0_text_cb0"] == report["cb0_ar"]
+
+
 def test_residual_text_confidence_conditioning_and_null_cb0():
     """The w-term lever: a residual that can fall back to text when CB0 is wrong.
 

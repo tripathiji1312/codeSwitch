@@ -47,6 +47,27 @@ v6 draft, open **`CodeSwitch_DataScale_Kaggle.ipynb`** instead:
 Design, commands, and verified/unverified evidence:
 [`plans/014-real-data-duration.md`](plans/014-real-data-duration.md).
 
+## v7 failure analysis + fresh-session E1 (2026-12-13)
+
+The 6 h draft/residual and the v7 text/confidence residual both **fail** the unchanged
+gate (`rd_a = 2.2487%` and `2.4367%`; threshold 5%). Open
+**`CodeSwitch_TextResidual_Kaggle.ipynb`** for the fresh-session analysis:
+
+* clones the pinned branch, installs only missing data-path packages, inventories and
+  pulls the W&B model/evaluation/dataset artifacts, and locates or rebuilds the 6 h
+  Rasa cache;
+* reproduces the base gate/decomposition when the v6 residual is available;
+* runs the decisive **E1 CB0 n-gram ablation** — text-only vs previous-CB0-only vs
+  previous-CB0+text — and prints a decision. This is CPU-only and cheap;
+* does **not** lower or reinterpret the gate, and refuses the 60-utterance evaluation
+  unless the gate passes in that session;
+* trains v7 only if `RUN_TRAIN=True`; the default is analysis + E1, not another
+  residual retrain.
+
+The E1 patch is applied to the Kaggle clone at runtime because the pushed branch may
+predate it. The full diagnosis, gate arithmetic, and experiment ledger are in
+[`runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md`](runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md).
+
 ---
 
 ## 0) Notebook settings

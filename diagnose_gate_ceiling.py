@@ -499,12 +499,17 @@ def _contexts(data: Dict[str, np.ndarray], kind: str) -> List[np.ndarray]:
             data["char"],
             np.zeros_like(data["char"]),
         ]
-    if kind == "cb0_ar":
-        # previous CB0, current char, previous char; pads at sequence start are
-        # represented by the same value as the first frame, which is why this
-        # is a *lower bound*, not an upper bound.
+    if kind == "cb0_prev":
+        # previous CB0 only.  Unlike ``cb0`` (which uses the *current* CB0 and
+        # is self-leaking when the target is CB0), this is a legitimate
+        # temporal context for a causal/stateful draft.
         prev = np.concatenate([[data["codes"][0][0]], data["codes"][0][:-1]])
-        prevprev = np.concatenate([[prev[0]], prev[:-1]])
+        return [prev, np.zeros_like(data["char"])]
+    if kind == "cb0_ar":
+        # previous CB0 + current char; pads at sequence start are represented by
+        # the same value as the first frame.  Teacher-forced at validation, so
+        # this is a reference for a causal draft, not a free-running guarantee.
+        prev = np.concatenate([[data["codes"][0][0]], data["codes"][0][:-1]])
         return [
             prev * 4096 + data["char"],
             prev,
@@ -596,6 +601,14 @@ def ngram_ceilings(shards: Sequence[TeacherShard], seed: int = 42) -> Dict:
         }
     ar = _mode_accuracy(train, val, "cb0_ar", 0, min_count=5)
     out["cb0_ar"] = ar
+    # CB0 context ablation: isolate the temporal (previous CB0) contribution
+    # from the text/position contribution.  ``cb0_text`` is text-only,
+    # ``cb0_only`` is previous-CB0-only, and ``cb0_text_cb0`` is the combined
+    # chain (identical to ``cb0_ar``).  Do not use the ``cb0`` context here:
+    # it conditions on the *current* CB0 and would leak the target.
+    out["cb0_text"] = _mode_accuracy(train, val, "text", 0, min_count=5)
+    out["cb0_only"] = _mode_accuracy(train, val, "cb0_prev", 0, min_count=5)
+    out["cb0_text_cb0"] = ar
     return out
 
 
@@ -713,6 +726,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if "cb0_ar" in ngram:
         print(f"cb0_ar    accuracy={ngram['cb0_ar']['accuracy']:.2f}% "
               f"coverage={ngram['cb0_ar']['coverage']:.1f}%")
+    for name, label in (("cb0_text", "cb0_text"), ("cb0_only", "cb0_only")):
+        if name in ngram:
+            print(f"{label:9s} accuracy={ngram[name]['accuracy']:.2f}% "
+                  f"coverage={ngram[name]['coverage']:.1f}%")
     print("\n=== PROJECTIONS (gate unchanged) ===")
     for name, proj in projections.items():
         print(name, json.dumps(proj, ensure_ascii=False))
