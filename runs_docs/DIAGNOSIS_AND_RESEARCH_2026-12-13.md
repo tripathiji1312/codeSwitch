@@ -570,6 +570,12 @@ Train a strong AR CB0 model on the full 6 h. If its held-out top-1 plateaus belo
 | 6 h draft | `92gb8bnm` |
 | 6 h gate | `c3w0vxxy` |
 
+The stored W&B key used on Kaggle returned `401` on 2026-12-13. The notebook now
+verifies the key with an `Api().viewer` probe at login and flips to offline mode
+on any auth error; the checkpoint/cache chain then falls through to Hugging Face
+or the local rebuild instead of aborting. A rejected key only costs the artifact
+pull, not the run. Rotate the key before relying on W&B pulls.
+
 ---
 
 ## 10. Change log — what I got wrong, and what changed

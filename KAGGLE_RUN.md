@@ -68,6 +68,11 @@ The E1 patch is applied to the Kaggle clone at runtime because the pushed branch
 predate it. The full diagnosis, gate arithmetic, and experiment ledger are in
 [`runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md`](runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md).
 
+A stale `WANDB_API_KEY` is not fatal. The notebook verifies the key with an API
+call at login; a `401` switches the session to offline mode, the artifact pulls
+return `None`, and the cache/checkpoint chain falls through to Hugging Face or
+the local rebuild. Rotate the key to get the W&B pulls back.
+
 ---
 
 ## 0) Notebook settings
