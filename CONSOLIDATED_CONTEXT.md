@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | Last updated | 2026-12-14 |
-| Repo HEAD | `fix/013-bc-noise` branch tip: E1 result record; notebook commits `8d9a5a7` |
+| Repo HEAD | `fix/013-bc-noise` branch tip: E2 implementation `ee26896`; E1 result `0476094` |
 | Status | **BLOCKED** — v7 text/confidence residual FAILED the unchanged gate (`rd_a=2.4367%`); no quality claim |
 | Scope | Primary: real Rasa Tamil v6/v7. Appendix A: pre-v6 synthetic-cache lineage. Appendix B: plans 001–012 |
 | Quality claim | **None** — 60-utterance evaluation not run |

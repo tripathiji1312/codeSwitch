@@ -226,6 +226,13 @@ def test_prev_cb0_oracle_does_not_leak_the_next_frame_target():
     assert not torch.allclose(base[0, 2:], other[0, 2:])
 
 
+def test_draft_prev_cb0_oracle_cli_flag():
+    import train_draft_distill as T
+
+    args = T.build_arg_parser().parse_args(["--draft-prev-cb0-oracle"])
+    assert args.draft_prev_cb0_oracle is True
+
+
 def test_draft_trainer_oracle_prev_cb0_shifts_targets_and_masks_padding():
     """Frame t must see the real CB0 at t-1, never the target at t."""
     from codeswitch_tts.data.shards import SpeechShard
