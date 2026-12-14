@@ -2,8 +2,8 @@
 
 | Field | Value |
 |---|---|
-| Last updated | 2026-12-13 |
-| Repo HEAD | `fix/013-bc-noise` branch tip: v7 result record on code commit `2b8eec4` |
+| Last updated | 2026-12-14 |
+| Repo HEAD | `fix/013-bc-noise` branch tip: E1 result record; notebook commits `8d9a5a7` |
 | Status | **BLOCKED** — v7 text/confidence residual FAILED the unchanged gate (`rd_a=2.4367%`); no quality claim |
 | Scope | Primary: real Rasa Tamil v6/v7. Appendix A: pre-v6 synthetic-cache lineage. Appendix B: plans 001–012 |
 | Quality claim | **None** — 60-utterance evaluation not run |
@@ -23,7 +23,9 @@
 - The 20-shard v7 robustness check gives `rt_a = 6.5134%`, `rd_a = 1.5574%`, also **FAIL**. The 4-shard gate remains the verdict.
 - At v7's `p/c/w`, passing needs `p ≈ 29.7%` or `w ≈ 4.26%`; the observed values are `8.14%` and `1.46%`.
 - Rejected levers: LR floor, duration-loss weight 0.5, WIKI-only data, 20 h + residual projections, token corruption/soft top-k, and now text/confidence conditioning through draft frame features.
-- Remaining paths: candidate reranking over top-k CB0 (oracle top-10 `rd_a = 5.40%`), a dedicated text encoder, a fundamentally stronger draft/residual, or an explicit gate re-scope with user sign-off.
+- **E1 measured (2026-12-14):** `cb0_text = 7.7027%`, `cb0_only = 12.2273%`, `cb0_text_cb0 = cb0_ar = 11.3655%` on 200 shards / 11,139 val frames. **Verdict: TEMPORAL** — previous-CB0 context is 4.52 pp above text-only; text adds nothing on top of it (11.37% < 12.23%).
+- Next: E2 — teacher-forced oracle previous-CB0 input into the neural draft; compare `val_top1` with the 6.65% rebuilt baseline. Only then build the stateful/AR draft and retrain the residual.
+- Remaining paths: a stateful/autoregressive CB0 draft, candidate reranking over top-k CB0 (oracle top-10 `rd_a = 5.40%`), a dedicated text encoder, a fundamentally stronger draft/residual, or an explicit gate re-scope with user sign-off.
 - v7 result: `rd_a = 2.4367%` (**FAIL**), W&B `16aklys4`; no 60-utterance evaluation. See Appendix C.
 - Deep diagnosis and research plan: `runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md` — draft–verifier interface bottleneck, acoustic-identity analysis, full experiment ledger, and the next experiments.
 

@@ -488,6 +488,29 @@ The notebook's E1 cell is resume-safe: after a session restart it loads
 recomputes from the cache when the ablation keys are absent. It prints the
 verdict before the W&B block, so a rejected key cannot hide the result.
 
+**Measured 2026-12-14** (rebuilt 4,015-shard cache, 200 shards, 11,139 val frames):
+
+| Context | Accuracy | Coverage |
+|---|---:|---:|
+| `cb0_text` (char + position) | **7.7027%** | 100% |
+| `cb0_only` (previous CB0) | **12.2273%** | 100% |
+| `cb0_text_cb0` (previous CB0 + char) | **11.3655%** | 100% |
+| `cb0_ar` (alias of `cb0_text_cb0`) | 11.3655% | 100% |
+
+**Verdict: TEMPORAL.** Previous-CB0 alone is 4.52 pp above text-only and above
+the 8% threshold, so the pre-registered rule selects a stateful/autoregressive
+CB0 draft. Two details sharpen it:
+
+- Text-only is only 1.05 pp above the rebuilt NAR draft (`6.65%`), so the draft
+  is already near the text-only information ceiling.
+- Adding text to previous CB0 *lowers* accuracy (11.37% vs 12.23%), so the text
+  context contributes nothing beyond the previous token at this sample size.
+
+Caveats stand: these are teacher-forced count tables on 200 shards. A
+free-running AR draft sees its own errors. E2 (teacher-forced oracle previous
+CB0 into the neural draft) is still the clean neural test before the full AR
+build.
+
 If you run this command outside the notebook, use the local working-tree
 `diagnose_gate_ceiling.py` (the pushed branch predates the patch) or let the
 notebook patch its clone.
@@ -514,7 +537,7 @@ what a trained AR draft will score.
 
 ### 8.2 E2 — oracle previous-CB0 draft
 
-Add an ablation to the draft eval that feeds the ground-truth previous CB0 token as an input embedding (teacher-forced). Compare `val_top1` to 5.84%. This is the cleanest test of the temporal hypothesis. It requires a small model change; do it before the full AR build.
+E1 selected this as the next step. Add an ablation to the draft eval that feeds the ground-truth previous CB0 token as an input embedding (teacher-forced). Compare `val_top1` to 5.84%. This is the cleanest test of the temporal hypothesis. It requires a small model change; do it before the full AR build.
 
 ### 8.3 E3 — speaker/style conditioning
 
