@@ -738,6 +738,7 @@ def test_draft_collate_carries_per_sample_frame_lengths():
         lengths,
         durations,
         duration_supervised,
+        prev_cb0,
     ) = trainer._collate(shards)
     assert max_t == 120
     assert lengths.tolist() == [40, 80, 120]
@@ -746,6 +747,7 @@ def test_draft_collate_carries_per_sample_frame_lengths():
     assert durations.shape == input_ids.shape
     assert not duration_supervised.any()  # legacy teacher shards have no aligner
     assert torch.allclose(durations.sum(dim=1), lengths.float())
+    assert prev_cb0 is None  # oracle context is opt-in
 
 
 def test_min_epochs_flag_is_wired_into_both_trainers():

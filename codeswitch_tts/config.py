@@ -51,6 +51,10 @@ class DraftModelConfig:
     # Defaults keep v2-v5 checkpoints byte-compatible.
     duration_conditioning: bool = False
     duration_hidden: int = 256
+    # E2 diagnostic: feed the ground-truth previous CB0 token to every frame
+    # (teacher-forced).  This is an oracle ceiling, not a deployable draft; the
+    # default keeps every existing checkpoint byte-compatible.
+    prev_cb0_conditioning: bool = False
 
 
 @dataclass

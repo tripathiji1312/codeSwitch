@@ -313,6 +313,17 @@ class FrameDecoder(nn.Module):
         self.length_embedding = nn.Embedding(self.max_frames + 1, self.d_model)
         nn.init.normal_(self.length_embedding.weight, mean=0.0, std=0.02)
 
+        # E2 oracle: embed the ground-truth previous CB0 token into each frame
+        # query.  ``codebook_size`` is the null/start id, so no real token
+        # collides with it.
+        self.prev_cb0_embedding: Optional[nn.Embedding] = None
+        self.prev_cb0_null_id = int(config.codebook_size)
+        if bool(getattr(config, "prev_cb0_conditioning", False)):
+            self.prev_cb0_embedding = nn.Embedding(
+                config.codebook_size + 1, self.d_model
+            )
+            nn.init.normal_(self.prev_cb0_embedding.weight, mean=0.0, std=0.02)
+
         # Only created when duration conditioning is explicitly enabled.  This
         # keeps v5 state dicts byte-compatible.
         self.duration_proj: Optional[nn.Module] = None
@@ -344,6 +355,7 @@ class FrameDecoder(nn.Module):
         memory_key_padding_mask: Optional[torch.Tensor],
         lengths: torch.Tensor,
         token_durations: Optional[torch.Tensor] = None,
+        prev_cb0: Optional[torch.Tensor] = None,
     ) -> torch.Tensor:
         """Decode frames for a batch.
 
@@ -354,6 +366,10 @@ class FrameDecoder(nn.Module):
             token_durations: optional (batch, text_len) integer frame counts.
                 When supplied (and duration conditioning is enabled), each
                 frame query receives the text state for its aligned character.
+            prev_cb0: optional (batch, max_frames) ground-truth previous CB0
+                tokens for the E2 oracle.  Every valid frame t >= 1 carries the
+                true token at t-1; frame 0 and padding carry the null id
+                (`config.codebook_size`).
         """
         if lengths.ndim != 1 or lengths.numel() != memory.shape[0]:
             raise ValueError(
@@ -373,15 +389,51 @@ class FrameDecoder(nn.Module):
         queries = self.pos_encoder(queries)
         queries = queries + self.length_embedding(lengths).unsqueeze(1)
 
+        if self.prev_cb0_embedding is not None:
+            if prev_cb0 is None:
+                raise ValueError(
+                    "this draft was trained with previous-CB0 conditioning; "
+                    "prev_cb0 is required"
+                )
+            prev_cb0 = torch.as_tensor(
+                prev_cb0, device=memory.device, dtype=torch.long
+            )
+            if prev_cb0.shape != (batch, max_t):
+                raise ValueError(
+                    f"prev_cb0 shape must be {(batch, max_t)}, got "
+                    f"{tuple(prev_cb0.shape)}"
+                )
+            if int(prev_cb0.min().item()) < 0 or int(prev_cb0.max().item()) > self.prev_cb0_null_id:
+                raise ValueError(
+                    f"prev_cb0 ids must be in [0, {self.prev_cb0_null_id}]"
+                )
+            queries = queries + self.prev_cb0_embedding(prev_cb0)
+        elif prev_cb0 is not None:
+            raise ValueError(
+                "prev_cb0 was supplied but prev_cb0_conditioning is disabled"
+            )
+
         if token_durations is not None and self.duration_proj is not None:
             aligned = expand_text_by_durations(memory, token_durations, max_t)
             queries = queries + self.duration_proj(aligned)
 
         positions = torch.arange(max_t, device=memory.device).unsqueeze(0)
         tgt_key_padding_mask = positions >= lengths.unsqueeze(1)
+        tgt_mask = None
+        if self.prev_cb0_embedding is not None:
+            # The oracle puts target[t-1] into query t.  Without a causal mask,
+            # query t could read query t+1, whose embedding is target[t] — the
+            # label.  Causal self-attention is required for a valid diagnostic.
+            tgt_mask = torch.triu(
+                torch.ones(
+                    (max_t, max_t), dtype=torch.bool, device=memory.device
+                ),
+                diagonal=1,
+            )
         return self.decoder(
             queries,
             memory,
+            tgt_mask=tgt_mask,
             tgt_key_padding_mask=tgt_key_padding_mask,
             memory_key_padding_mask=memory_key_padding_mask,
         )
@@ -477,6 +529,7 @@ class DraftTransformer(nn.Module):
         sample: bool = True,
         frame_lengths: Optional[torch.Tensor] = None,
         token_durations: Optional[torch.Tensor] = None,
+        prev_cb0: Optional[torch.Tensor] = None,
     ) -> DraftOutput:
         """Forward pass generating Codebook 0 categorical distributions.
         
@@ -564,11 +617,17 @@ class DraftTransformer(nn.Module):
                 memory_key_padding_mask=src_key_padding_mask,
                 lengths=lengths,
                 token_durations=frame_durations,
+                prev_cb0=prev_cb0,
             )
         else:
             if token_durations is not None:
                 raise ValueError(
                     "token_durations requires the frame decoder; "
+                    "set frame_decoder_layers >= 1"
+                )
+            if prev_cb0 is not None:
+                raise ValueError(
+                    "prev_cb0 requires the frame decoder; "
                     "set frame_decoder_layers >= 1"
                 )
             if not isinstance(target_frames, torch.Tensor) and int(target_frames) <= 0:
@@ -610,6 +669,7 @@ class DraftTransformer(nn.Module):
         sample: bool = True,
         device: Optional[Union[str, torch.device]] = None,
         token_durations: Optional[torch.Tensor] = None,
+        prev_cb0: Optional[torch.Tensor] = None,
     ) -> DraftOutput:
         """Helper method to generate draft Codebook 0 tokens directly from raw text string(s)."""
         if isinstance(text, str):
@@ -621,6 +681,8 @@ class DraftTransformer(nn.Module):
             mask = mask.to(device)
             if token_durations is not None:
                 token_durations = token_durations.to(device)
+            if prev_cb0 is not None:
+                prev_cb0 = prev_cb0.to(device)
 
         return self.forward(
             input_ids=input_ids,
@@ -629,6 +691,7 @@ class DraftTransformer(nn.Module):
             temperature=temperature,
             sample=sample,
             token_durations=token_durations,
+            prev_cb0=prev_cb0,
         )
 
     def generate_sequence(
@@ -638,6 +701,7 @@ class DraftTransformer(nn.Module):
         temperature: float = 1.0,
         sample: bool = True,
         device: Optional[Union[str, torch.device]] = None,
+        prev_cb0: Optional[torch.Tensor] = None,
     ) -> DraftOutput:
         """Generate a sequence longer than ``config.max_frames``.
 
@@ -660,7 +724,7 @@ class DraftTransformer(nn.Module):
         if n <= max_chunk:
             return self.generate_chunk(
                 text=text, num_frames=n, temperature=temperature,
-                sample=sample, device=device,
+                sample=sample, device=device, prev_cb0=prev_cb0,
             )
 
         tokens: List[torch.Tensor] = []
@@ -670,9 +734,12 @@ class DraftTransformer(nn.Module):
         have_features = True
         for start in range(0, n, max_chunk):
             length = min(max_chunk, n - start)
+            chunk_prev = (
+                prev_cb0[:, start:start + length] if prev_cb0 is not None else None
+            )
             out = self.generate_chunk(
                 text=text, num_frames=length, temperature=temperature,
-                sample=sample, device=device,
+                sample=sample, device=device, prev_cb0=chunk_prev,
             )
             tokens.append(out.tokens)
             probs.append(out.probabilities)

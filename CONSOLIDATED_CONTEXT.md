@@ -24,7 +24,8 @@
 - At v7's `p/c/w`, passing needs `p ≈ 29.7%` or `w ≈ 4.26%`; the observed values are `8.14%` and `1.46%`.
 - Rejected levers: LR floor, duration-loss weight 0.5, WIKI-only data, 20 h + residual projections, token corruption/soft top-k, and now text/confidence conditioning through draft frame features.
 - **E1 measured (2026-12-14):** `cb0_text = 7.7027%`, `cb0_only = 12.2273%`, `cb0_text_cb0 = cb0_ar = 11.3655%` on 200 shards / 11,139 val frames. **Verdict: TEMPORAL** — previous-CB0 context is 4.52 pp above text-only; text adds nothing on top of it (11.37% < 12.23%).
-- Next: E2 — teacher-forced oracle previous-CB0 input into the neural draft; compare `val_top1` with the 6.65% rebuilt baseline. Only then build the stateful/AR draft and retrain the residual.
+- **E2 implemented (2026-12-14):** opt-in `prev_cb0_conditioning` in the frame decoder plus `--draft-prev-cb0-oracle`. It feeds the ground-truth CB0 at `t-1` into frame `t`, with a null id at frame 0/padding, and forces causal frame self-attention so the next frame's input (the current label) cannot leak. Pre-registered pass rule: `val_top1 >= 9.44%` (half of E1's 6.65% → 12.23% gap). The notebook E2 cell is resume-safe and reuses an existing checkpoint.
+- Next: run E2 on the persisted cache (~40–45 min). Only a pass justifies building the free-running stateful/AR draft and retraining the residual.
 - Remaining paths: a stateful/autoregressive CB0 draft, candidate reranking over top-k CB0 (oracle top-10 `rd_a = 5.40%`), a dedicated text encoder, a fundamentally stronger draft/residual, or an explicit gate re-scope with user sign-off.
 - v7 result: `rd_a = 2.4367%` (**FAIL**), W&B `16aklys4`; no 60-utterance evaluation. See Appendix C.
 - Deep diagnosis and research plan: `runs_docs/DIAGNOSIS_AND_RESEARCH_2026-12-13.md` — draft–verifier interface bottleneck, acoustic-identity analysis, full experiment ledger, and the next experiments.

@@ -148,6 +148,114 @@ def test_legacy_draft_checkpoint_has_no_frame_decoder_keys():
     restored.load_state_dict(model.state_dict())
 
 
+def _oracle_draft(max_frames=16):
+    """Small E2 draft: frame decoder plus previous-CB0 oracle conditioning."""
+    from codeswitch_tts import DraftModelConfig
+
+    config = DraftModelConfig(
+        d_model=16, n_heads=2, num_layers=1, d_ff=32,
+        frame_decoder_layers=1, max_frames=max_frames,
+        prev_cb0_conditioning=True,
+    )
+    return DraftTransformer(config).eval()
+
+
+def test_prev_cb0_oracle_conditions_logits_and_is_required():
+    """The oracle context must change the output and be mandatory when enabled."""
+    model = _oracle_draft()
+    input_ids, mask = model.tokenizer.batch_encode(["Hello"])
+    null_id = model.config.codebook_size
+    ctx = torch.full((1, 6), null_id, dtype=torch.long)
+    ctx[0, 1:] = torch.tensor([7, 8, 9, 10, 11])
+
+    with torch.no_grad():
+        out = model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False, prev_cb0=ctx,
+        )
+        other = model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False,
+            prev_cb0=torch.zeros_like(ctx),
+        )
+
+    assert out.logits.shape == (1, 6, 1024)
+    assert not torch.allclose(out.logits, other.logits)
+
+    with pytest.raises(ValueError, match="prev_cb0 is required"):
+        model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False,
+        )
+    with pytest.raises(ValueError, match="prev_cb0 shape"):
+        model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False,
+            prev_cb0=ctx[:, :5],
+        )
+    bad = ctx.clone()
+    bad[0, 0] = null_id + 1
+    with pytest.raises(ValueError, match="prev_cb0 ids"):
+        model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False, prev_cb0=bad,
+        )
+
+
+def test_prev_cb0_oracle_does_not_leak_the_next_frame_target():
+    """Causal self-attention must hide frame t+1, whose input is label t."""
+    model = _oracle_draft()
+    input_ids, mask = model.tokenizer.batch_encode(["Hello"])
+    null_id = model.config.codebook_size
+    ctx = torch.full((1, 6), null_id, dtype=torch.long)
+    ctx[0, 1:] = torch.tensor([7, 8, 9, 10, 11])
+
+    with torch.no_grad():
+        base = model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False, prev_cb0=ctx,
+        ).logits
+        changed = ctx.clone()
+        changed[0, 2] = 999  # frame 2's input is target[1], the label for frame 1
+        other = model(
+            input_ids=input_ids, attention_mask=mask,
+            frame_lengths=torch.tensor([6]), sample=False, prev_cb0=changed,
+        ).logits
+
+    assert torch.allclose(base[0, :2], other[0, :2], atol=1e-6)
+    assert not torch.allclose(base[0, 2:], other[0, 2:])
+
+
+def test_draft_trainer_oracle_prev_cb0_shifts_targets_and_masks_padding():
+    """Frame t must see the real CB0 at t-1, never the target at t."""
+    from codeswitch_tts.data.shards import SpeechShard
+    from train_draft_distill import DraftTrainer
+
+    def shard(index, frames):
+        text = "abcd"[:frames]
+        codes = (np.arange(9 * frames).reshape(9, frames) % 1024).astype(np.int64)
+        return SpeechShard(
+            index=index, raw_text=text, norm_text=text, n_chars=len(text),
+            frames=frames, codes=codes, audio_sec=frames / 50.0,
+            target_source="test", gen_ms=0.0,
+        )
+
+    model = _oracle_draft()
+    trainer = DraftTrainer(model, torch.device("cpu"), batch_size=2)
+    short, long = shard(0, 3), shard(1, 5)
+    collated = trainer._collate([short, long])
+    prev_cb0 = collated[-1]
+    null_id = model.config.codebook_size
+
+    assert prev_cb0.shape == (2, 5)
+    assert int(prev_cb0[0, 0]) == null_id
+    assert torch.equal(prev_cb0[0, 1:3], torch.from_numpy(short.codes[0, :2]))
+    assert (prev_cb0[0, 3:] == null_id).all()
+    assert int(prev_cb0[1, 0]) == null_id
+    assert torch.equal(prev_cb0[1, 1:5], torch.from_numpy(long.codes[0, :4]))
+
+
+
 def test_arg_parser_exposes_sample_mode():
     import run_full_evaluation as R
 

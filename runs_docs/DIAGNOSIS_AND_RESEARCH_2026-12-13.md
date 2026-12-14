@@ -511,9 +511,9 @@ free-running AR draft sees its own errors. E2 (teacher-forced oracle previous
 CB0 into the neural draft) is still the clean neural test before the full AR
 build.
 
-If you run this command outside the notebook, use the local working-tree
-`diagnose_gate_ceiling.py` (the pushed branch predates the patch) or let the
-notebook patch its clone.
+If you run this command outside the notebook, the branch tip already contains
+`diagnose_gate_ceiling.py` with `cb0_prev`; the notebook patch cell is a no-op on
+current commits.
 
 The three new entries are CPU-only count tables; the change does not affect the gate or the model. The local suite still passes (`180 passed, 3 warnings`).
 
@@ -537,7 +537,55 @@ what a trained AR draft will score.
 
 ### 8.2 E2 — oracle previous-CB0 draft
 
-E1 selected this as the next step. Add an ablation to the draft eval that feeds the ground-truth previous CB0 token as an input embedding (teacher-forced). Compare `val_top1` to 5.84%. This is the cleanest test of the temporal hypothesis. It requires a small model change; do it before the full AR build.
+E1 selected this as the next step. **Implemented 2026-12-14** as an opt-in,
+teacher-forced diagnostic:
+
+- `DraftModelConfig.prev_cb0_conditioning` (default `False`; existing
+  checkpoints stay byte-compatible).
+- `FrameDecoder` adds a `prev_cb0_embedding` (`codebook_size + 1` entries; the
+  extra id is the null/start token) and adds it to every frame query.
+- `DraftTrainer` builds `prev_cb0[:, t] = target[:, t-1]` after the targets are
+  filled, uses the null id at frame 0 and padding, and passes it in training and
+  validation. A regression test caught the original ordering bug (it built the
+  shift before filling targets) and the padding leak.
+- The frame decoder's self-attention becomes **causal** when this conditioning
+  is enabled. Without that mask, query `t` could read query `t+1`, whose input is
+  `target[t]` — the label. A dedicated regression test changes the next frame's
+  input and asserts that the current frame's logits do not move. The causal mask
+  is the minimal correct implementation and matches the eventual AR draft; it is
+  a second architectural difference from the NAR baseline and must be stated in
+  the comparison.
+- CLI: `--draft-prev-cb0-oracle` (requires
+  `--draft-frame-decoder-layers >= 1`). The free-running sanity render is
+  skipped because this draft needs previous-CB0 tokens at inference.
+
+The run changes **one variable** versus the rebuilt v6 draft: same 4,015-shard
+cache, 90/10 split, seed 42, frame decoder, duration conditioning, batch 16 and
+150 epochs (~40–45 min; 60-minute guard). Compare `val_top1` with the rebuilt baseline
+**6.65%**, not the older 5.84% artifact.
+
+```bash
+python train_draft_distill.py \
+  --skip-teacher --skip-residual \
+  --teacher-cache real_cache/rasa_ta \
+  --ckpt-dir codeswitch_ckpt_e2_prevcb0 \
+  --device cuda:0 --dtype fp16 --seed 42 \
+  --draft-frame-decoder-layers 1 \
+  --draft-duration-conditioning --draft-duration-loss-weight 0.1 \
+  --draft-prev-cb0-oracle \
+  --draft-epochs 150 --draft-batch 16 \
+  --min-epochs 150 --max-minutes 60
+```
+
+**Pre-registered decision rule:** E2 passes only if `val_top1 >= 9.44%`, i.e.
+the oracle recovers at least half of E1's `6.65% → 12.23%` n-gram gap. Below
+that, do **not** build the free-running AR draft yet; diagnose under-training or
+alignment first. E2 is an oracle, not a deployable draft: it must not be
+gate-evaluated and its number is not a quality claim.
+
+The notebook's E2 cell is resume-safe: it refreshes the branch, reuses an
+existing `codeswitch_ckpt_e2_prevcb0` checkpoint instead of retraining, prints
+the verdict before W&B, and writes `runs_notes/e2_prevcb0.json`.
 
 ### 8.3 E3 — speaker/style conditioning
 

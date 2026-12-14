@@ -695,6 +695,9 @@ class DraftTrainer:
         self.tokenizer = draft_model.tokenizer
         self.duration_loss_weight = float(max(0.0, duration_loss_weight))
         self.last_duration_loss: Optional[float] = None
+        self.prev_cb0_oracle = bool(
+            getattr(draft_model.config, "prev_cb0_conditioning", False)
+        )
 
     @property
     def uses_durations(self) -> bool:
@@ -739,6 +742,21 @@ class DraftTrainer:
                 # cache).  The duration loss is masked out for these rows.
                 content = max(1, n_tokens - 2)
                 token_durations[i, 1:1 + content] = float(s.frames) / content
+        prev_cb0 = None
+        if self.prev_cb0_oracle:
+            # Frame t sees the true CB0 at t-1; frame 0 and padding see null.
+            # Built after the loop above, once ``targets`` holds the real codes.
+            null_id = int(self.model.config.codebook_size)
+            prev_cb0 = torch.full_like(targets, null_id)
+            prev_cb0[:, 1:] = targets[:, :-1]
+            valid_frames = (
+                torch.arange(max_t).unsqueeze(0) < frame_lengths.unsqueeze(1)
+            )
+            prev_cb0 = torch.where(
+                (prev_cb0 >= 0) & valid_frames,
+                prev_cb0,
+                torch.full_like(prev_cb0, null_id),
+            )
         return (
             input_ids.to(self.device),
             attn.to(self.device),
@@ -747,6 +765,7 @@ class DraftTrainer:
             frame_lengths.to(self.device),
             token_durations.to(self.device),
             duration_supervised.to(self.device),
+            prev_cb0.to(self.device) if prev_cb0 is not None else None,
         )
 
     def _run_epoch(self, shards, optimizer, scaler, train: bool):
@@ -768,10 +787,13 @@ class DraftTrainer:
                 frame_lengths,
                 token_durations,
                 duration_supervised,
+                prev_cb0,
             ) = self._collate(batch)
-            duration_kwargs = (
+            model_kwargs = (
                 {"token_durations": token_durations} if self.uses_durations else {}
             )
+            if prev_cb0 is not None:
+                model_kwargs["prev_cb0"] = prev_cb0
             with torch.set_grad_enabled(train):
                 with torch.autocast(
                     device_type=self.device.type,
@@ -783,7 +805,7 @@ class DraftTrainer:
                         attention_mask=attn,
                         frame_lengths=frame_lengths,
                         sample=False,
-                        **duration_kwargs,
+                        **model_kwargs,
                     )
                     loss = torch.nn.functional.cross_entropy(
                         out.logits.reshape(-1, out.logits.shape[-1]),
@@ -850,18 +872,21 @@ class DraftTrainer:
                 frame_lengths,
                 token_durations,
                 _duration_supervised,
+                prev_cb0,
             ) = self._collate(batch)
-            duration_kwargs = (
+            model_kwargs = (
                 {"token_durations": token_durations}
                 if use_gt_durations and self.uses_durations
                 else {}
             )
+            if prev_cb0 is not None:
+                model_kwargs["prev_cb0"] = prev_cb0
             out = self.model(
                 input_ids=input_ids,
                 attention_mask=attn,
                 frame_lengths=frame_lengths,
                 sample=False,
-                **duration_kwargs,
+                **model_kwargs,
             )
             logits = out.logits
             for i, s in enumerate(batch):
@@ -968,6 +993,7 @@ class DraftTrainer:
             val_top1=float(top1),
             val_top5=float(top5),
             duration_conditioning=bool(self.model.duration_predictor is not None),
+            prev_cb0_oracle=bool(self.prev_cb0_oracle),
             duration_loss_weight=float(self.duration_loss_weight),
             duration_shards=int(duration_shards),
             duration_shard_fraction=float(duration_shards / max(1, len(shards))),
@@ -992,7 +1018,8 @@ class DraftTrainer:
             f"argmax unique {stats['val_argmax_unique']:.1f}, "
             f"top {stats['val_argmax_top_frac']:.1%}, "
             f"run {stats['val_argmax_longest_run']:.0f}, "
-            f"H {stats['val_argmax_entropy_nats']:.2f}"
+            f"H {stats['val_argmax_entropy_nats']:.2f} | "
+            f"prev-CB0 oracle {self.prev_cb0_oracle}"
         )
         if gt_top1 is not None:
             print(
@@ -1689,6 +1716,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
                         "into the frame decoder. Requires --draft-frame-decoder-layers >= 1.")
     p.add_argument("--draft-duration-loss-weight", type=float, default=0.1,
                    help="Weight for the duration-prediction smooth-L1 loss.")
+    p.add_argument("--draft-prev-cb0-oracle", action="store_true",
+                   help="E2 diagnostic: feed the ground-truth previous CB0 token to every "
+                        "frame (teacher-forced). Requires --draft-frame-decoder-layers >= 1. "
+                        "This measures the temporal information ceiling; it is not a "
+                        "deployable draft and must not be gate-evaluated without a "
+                        "free-running context.")
     p.add_argument("--require-durations", action="store_true",
                    help="Refuse to train on any shard without per-character durations.")
     p.add_argument("--max-minutes", type=float, default=12.0,
@@ -1775,6 +1808,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.draft_duration_loss_weight < 0.0:
         print("[Draft] --draft-duration-loss-weight must be >= 0")
         return 2
+    if args.draft_prev_cb0_oracle:
+        if config.draft.frame_decoder_layers < 1:
+            print(
+                "[Draft] --draft-prev-cb0-oracle requires "
+                "--draft-frame-decoder-layers >= 1"
+            )
+            return 2
+        config.draft.prev_cb0_conditioning = True
     if args.residual_d_model:
         if args.residual_d_model < 64:
             print("[Residual] --residual-d-model must be >= 64")
@@ -1988,6 +2029,9 @@ def main(argv: Optional[List[str]] = None) -> int:
         "duration_conditioning": bool(
             draft is not None and draft.config.duration_conditioning
         ),
+        "prev_cb0_conditioning": bool(
+            draft is not None and getattr(draft.config, "prev_cb0_conditioning", False)
+        ),
         "duration_shards": int(duration_shards),
         "duration_shard_fraction": float(duration_shards / max(1, len(shards))),
         "residual_scheduled_sampling": args.residual_sched,
@@ -2008,7 +2052,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     (ckpt_dir / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
 
     # ---------------- sanity render ----------------
-    if engine is not None and shards and not args.skip_draft and not args.skip_residual:
+    oracle_draft = bool(
+        draft is not None and getattr(draft.config, "prev_cb0_conditioning", False)
+    )
+    if oracle_draft:
+        print(
+            "[Sanity] skipped: the E2 oracle draft needs previous-CB0 tokens at "
+            "inference; free-running generation is a separate experiment."
+        )
+    if (engine is not None and shards and not args.skip_draft
+            and not args.skip_residual and not oracle_draft):
         try:
             sanity_text = shards[-1].norm_text
             t_frames = length_model.predict(sanity_text)

@@ -61,10 +61,20 @@ gate (`rd_a = 2.2487%` and `2.4367%`; threshold 5%). Open
   previous-CB0+text — and prints a decision. This is CPU-only and cheap. The E1 cell is
   resume-safe: after a session restart it loads the saved base-ceiling report from disk
   (or recomputes from the cache) without needing cells 2–20 to be re-run;
+* trains the **E2 oracle previous-CB0 draft** by default (`RUN_E2=True`), reusing the
+  persisted cache and an existing checkpoint instead of retraining. One variable versus
+  the 6.65% NAR baseline: the true CB0 at `t-1` is fed into frame `t`. Pre-registered
+  pass rule: `val_top1 >= 9.44%` (half of E1's 6.65% → 12.23% gap). E2 is an oracle and
+  is **not** gate-evaluated;
 * does **not** lower or reinterpret the gate, and refuses the 60-utterance evaluation
   unless the gate passes in that session;
-* trains v7 only if `RUN_TRAIN=True`; the default is analysis + E1, not another
+* trains v7 only if `RUN_TRAIN=True`; the default is analysis + E1 + E2, not another
   residual retrain.
+
+The E2 cell is resume-safe and self-contained: it refreshes the branch, finds the
+persisted cache, checks the CLI has `--draft-prev-cb0-oracle`, reuses
+`codeswitch_ckpt_e2_prevcb0`, prints the verdict before W&B, and writes
+`runs_notes/e2_prevcb0.json`. It needs no earlier cell after a restart.
 
 The E1 patch is applied to the Kaggle clone at runtime because the pushed branch may
 predate it. The full diagnosis, gate arithmetic, and experiment ledger are in
