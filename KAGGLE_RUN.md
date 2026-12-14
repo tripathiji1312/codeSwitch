@@ -58,7 +58,9 @@ gate (`rd_a = 2.2487%` and `2.4367%`; threshold 5%). Open
   Rasa cache;
 * reproduces the base gate/decomposition when the v6 residual is available;
 * runs the decisive **E1 CB0 n-gram ablation** — text-only vs previous-CB0-only vs
-  previous-CB0+text — and prints a decision. This is CPU-only and cheap;
+  previous-CB0+text — and prints a decision. This is CPU-only and cheap. The E1 cell is
+  resume-safe: after a session restart it loads the saved base-ceiling report from disk
+  (or recomputes from the cache) without needing cells 2–20 to be re-run;
 * does **not** lower or reinterpret the gate, and refuses the 60-utterance evaluation
   unless the gate passes in that session;
 * trains v7 only if `RUN_TRAIN=True`; the default is analysis + E1, not another

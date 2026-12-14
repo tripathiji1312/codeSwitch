@@ -483,6 +483,11 @@ cb0_only  accuracy=... coverage=...
 `cb0_text_cb0` is in `ceiling_report.json` and equals `cb0_ar`; it is not
 printed twice.
 
+The notebook's E1 cell is resume-safe: after a session restart it loads
+`eval_results_v7_textres_base_ceiling/ceiling_report.json` from disk and only
+recomputes from the cache when the ablation keys are absent. It prints the
+verdict before the W&B block, so a rejected key cannot hide the result.
+
 If you run this command outside the notebook, use the local working-tree
 `diagnose_gate_ceiling.py` (the pushed branch predates the patch) or let the
 notebook patch its clone.
