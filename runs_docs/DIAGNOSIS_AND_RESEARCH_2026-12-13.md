@@ -573,8 +573,11 @@ Train a strong AR CB0 model on the full 6 h. If its held-out top-1 plateaus belo
 The stored W&B key used on Kaggle returned `401` on 2026-12-13. The notebook now
 verifies the key with an `Api().viewer` probe at login and flips to offline mode
 on any auth error; the checkpoint/cache chain then falls through to Hugging Face
-or the local rebuild instead of aborting. A rejected key only costs the artifact
-pull, not the run. Rotate the key before relying on W&B pulls.
+or the local rebuild instead of aborting. Every `wandb.init` also passes
+`mode="offline"` explicitly, because setting `WANDB_MODE` after the wandb session
+has started is ignored and otherwise retries the rejected key. A rejected key
+only costs the artifact pull and the online run record, not the run. Rotate the
+key before relying on W&B pulls.
 
 ---
 
