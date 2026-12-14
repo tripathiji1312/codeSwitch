@@ -233,6 +233,22 @@ def test_draft_prev_cb0_oracle_cli_flag():
     assert args.draft_prev_cb0_oracle is True
 
 
+def test_load_draft_checkpoint_rejects_e2_oracle_draft(tmp_path):
+    """An oracle draft needs previous-CB0 tokens, so residual-only must refuse it."""
+    from codeswitch_tts import DraftModelConfig
+    from train_draft_distill import load_draft_checkpoint, save_checkpoint
+
+    config = DraftModelConfig(
+        d_model=16, n_heads=2, num_layers=1, d_ff=32,
+        frame_decoder_layers=1, max_frames=32,
+        prev_cb0_conditioning=True,
+    )
+    model = DraftTransformer(config)
+    save_checkpoint(tmp_path / "draft_cb0.pt", model, config, {"test": True})
+    with pytest.raises(ValueError, match="E2 oracle draft"):
+        load_draft_checkpoint(str(tmp_path), torch.device("cpu"))
+
+
 def test_draft_trainer_oracle_prev_cb0_shifts_targets_and_masks_padding():
     """Frame t must see the real CB0 at t-1, never the target at t."""
     from codeswitch_tts.data.shards import SpeechShard

@@ -1569,6 +1569,12 @@ def load_draft_checkpoint(path: str, device: torch.device) -> Tuple[DraftTransfo
     file = resolve_checkpoint_file(path, "draft_cb0.pt")
     payload = torch.load(file, map_location="cpu", weights_only=False)
     cfg = DraftModelConfig(**payload.get("config", {}))
+    if getattr(cfg, "prev_cb0_conditioning", False):
+        raise ValueError(
+            f"{file} is an E2 oracle draft: it requires ground-truth previous "
+            "CB0 tokens at inference and cannot be used as a residual-only "
+            "draft. Train the free-running AR draft first."
+        )
     model = DraftTransformer(cfg).to(device)
     model.load_state_dict({
         k.removeprefix("module."): v for k, v in payload["state_dict"].items()

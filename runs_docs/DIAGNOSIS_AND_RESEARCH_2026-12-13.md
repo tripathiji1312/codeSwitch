@@ -561,7 +561,7 @@ teacher-forced diagnostic:
 
 The run changes **one variable** versus the rebuilt v6 draft: same 4,015-shard
 cache, 90/10 split, seed 42, frame decoder, duration conditioning, batch 16 and
-150 epochs (~40–45 min; 60-minute guard). Compare `val_top1` with the rebuilt baseline
+150 epochs (~40–45 min; 90-minute guard). Compare `val_top1` with the rebuilt baseline
 **6.65%**, not the older 5.84% artifact.
 
 ```bash
@@ -574,7 +574,7 @@ python train_draft_distill.py \
   --draft-duration-conditioning --draft-duration-loss-weight 0.1 \
   --draft-prev-cb0-oracle \
   --draft-epochs 150 --draft-batch 16 \
-  --min-epochs 150 --max-minutes 60
+  --min-epochs 150 --max-minutes 90
 ```
 
 **Pre-registered decision rule:** E2 passes only if `val_top1 >= 9.44%`, i.e.
